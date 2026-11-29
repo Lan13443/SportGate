@@ -1,5 +1,7 @@
 # SportGate — 运动世界（校园跑）权限闸门
 
+> **直接下载**：[Releases](https://github.com/Lan13443/SportGate/releases) → `SportGate.apk`
+
 给「运动世界校园」（`com.zjwh.android_wh_physicalfitness`）做一个可逆的权限开关：
 
 - 跑步前点 **给予权限** → 补回跑步必需的无障碍 + 定位权限，拉起 App
