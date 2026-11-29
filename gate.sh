@@ -6,7 +6,9 @@ PKG=com.zjwh.android_wh_physicalfitness
 SVC="$PKG/com.acse.ottn.service.ShopHelperService"
 A11Y_LTT=hello.litiaotiao.app/.LttService
 A11Y_CTS=com.akslabs.circletosearch/.CircleToSearchAccessibilityService
-DIR=/sdcard/pj/sportgate
+# 日志与备份写在脚本自身所在目录（APK 释放到外部私有目录时自动跟随）
+DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+[ -z "$DIR" ] && DIR=/sdcard/Android/data/com.wa2000.sportgate/files
 LOG="$DIR/last_$1.log"
 
 post() {
