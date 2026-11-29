@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
 
     private static final long REMIND_MS = 90L * 60L * 1000L;
     private static final int REQ_REMIND = 1001;
-    private static final long WAIT_MS = 30000L;
+    private static final long WAIT_MS = 8000L;
     private static final int SHIZUKU_REQ = 2001;
 
     private boolean isIn;
