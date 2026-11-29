@@ -126,21 +126,67 @@ openat("/proc/self/task/<tid>/status", ...)
 杀前进程:2 | 残留进程:0 | uid_state:20 | 无障碍残留:0 | alarm:0
 ```
 
-如果弹出「守护没在跑（或超时）」，说明后台守护没启动，去 Operit 里触发一次「启动运动世界守护」工作流即可。
+如果弹出「守护没在跑（或超时）」，说明后台守护没启动，按 **3.3** 的方式启动一次即可。
 
-### 3.3 重启手机之后
+### 3.3 启动守护进程（关键一步）
 
-只需要一步：
+守护是一个每秒轮询 `req` 文件的小 shell 脚本，**必须以 root / shell 身份运行**。启动方式任选一种：
 
-1. 打开 Operit → 工作流 → **「启动运动世界守护」** → 触发
-2. 看到输出 `PID=xxxxx` 即为成功
+**方式 A：开机自动启动（推荐，配一次永久生效）**
 
-之后桌面两个图标就正常可用，不需要再管。输出 `DAEMON_ALREADY` 表示守护本来就在跑，重复触发是安全的。
+Magisk / KernelSU 用户：
 
-### 3.4 运行要求
+1. 新建 `/data/adb/service.d/sportgate.sh`，内容：
 
-- root 权限（KernelSU / Shizuku 任一通道能执行 root 或 shell 即可）
-- `gate.sh` 里的命令需要 root 或 shell 身份：`pm grant`、`settings put secure`、`am force-stop`、`am start`
+```sh
+#!/system/bin/sh
+setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &
+```
+
+2. 赋权：
+
+```sh
+chmod 755 /data/adb/service.d/sportgate.sh
+```
+
+3. 重启（或先手动执行一次）。
+
+**方式 B：手动启动（每次重启后跑一次）**
+
+在任何能拿到 root 终端的地方执行：
+
+```sh
+su -c 'setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &'
+```
+
+用电脑 adb 也行：
+
+```sh
+adb shell su -c 'setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &'
+```
+
+Termux、Magisk 的 shell、Shizuku 的 rish 都可以，只要能拿到 root/shell 身份。
+
+**方式 C：自动化类 App**
+
+Tasker、MacroDroid 这类能执行 shell 的自动化工具，把上面那条命令做成一个任务/快捷方式即可。
+
+**方式 D：Operit AI 工作流（本项目开发机用的）**
+
+在 Operit 里建工作流：触发节点选「手动」，执行节点选 `super_admin:shell`，命令同上。重启后点一下触发。
+
+> 注意：方式 D 只是示例之一，不是唯一解。任何能以 root 身份执行 shell 的途径都等效——只是本项目恰好在一台装了 Operit 的机器上开发，图省事用了它。
+
+### 3.4 没有 root 能用吗
+
+**不能完整用。** `gate.sh` 里的操作——`pm grant`、`settings put secure`、`am force-stop`——都需要 root 或 shell 身份。
+
+Shizuku 提供的 shell 权限理论上够跑 `gate.sh`，但 Shizuku 本身没法替你常驻守护进程，需要用 rish（Shizuku 的终端）去启动，配置复杂度不比 root 低，不推荐。
+
+### 3.5 运行要求
+
+- root 权限（Magisk / KernelSU / APatch 均可）
+- 能执行 `pm grant`、`settings put secure`、`am force-stop`、`am start`
 
 ---
 
@@ -162,7 +208,7 @@ openat("/proc/self/task/<tid>/status", ...)
 
 - 90 分钟提醒用的是普通 `AlarmManager`，App 被系统强停后会失效，别指望它
 - 撤销时系统会连带注销无障碍，所以下一次必须点「给予权限」
-- 守护进程（2MB）在重启后会消失，需要手动触发一次工作流
+- 守护进程（2MB）在重启后会消失，需要按 3.3 的方式重新启动（方式 A 可自动）
 - 系统大版本更新后，`am force-stop` 的行为可能变化，届时需要重新验证
 
 ## 六、免责声明
