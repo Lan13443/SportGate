@@ -5,7 +5,17 @@
 - 跑步前点 **给予权限** → 补回跑步必需的无障碍 + 定位权限，拉起 App
 - 跑完点 **撤销权限** → `am force-stop` 彻底清进程，无障碍被系统连带注销
 
-一个 APK，两个桌面图标。不需要常驻后台服务时也能用（详见「部署」）。
+**一个 APK，两个桌面图标**。`gate.sh` 已经打进 APK 的 assets，首次点图标时自动释放到你手机的
+`/sdcard/Android/data/com.wa2000.sportgate/files/gate.sh`，**不需要手动往手机里拷脚本**。
+
+执行通道有两条，APK 会自己选：
+
+| 方案 | 前提 | 常驻占用 | 说明 |
+|---|---|---|---|
+| **方案一（推荐）** | 装了 Shizuku 且服务在线 | **0** | 点图标当场执行，完事就结束 |
+| **方案二** | 有 root（Magisk/KernelSU/APatch） | 2MB | 一个后台守护轮询请求文件 |
+
+两个都配了最稳：Shizuku 可用自动走方案一，不可用自动退回方案二。
 
 ---
 
@@ -104,93 +114,180 @@ openat("/proc/self/task/<tid>/status", ...)
 
 ---
 
-## 三、如何使用
+## 三、两条执行通道
 
-### 3.1 部署
+### 为什么需要通道
 
-1. 安装 `SportGate.apk`（桌面出现两个图标：深绿「给予权限」、深红「撤销权限」）
-2. 把 `gate.sh`、`daemon.sh` 放到 `/sdcard/pj/sportgate/`
-3. 需要一个能执行 root/shell 命令的通道来跑守护进程（本机用的是 KernelSU + Operit 工作流）
+`gate.sh` 要干的活——`pm grant`、`settings put secure`、`am force-stop`——**必须是 root 或 shell 身份**。APK 自己是普通应用（uid 1xxxx），没有这个权限。
 
-### 3.2 日常使用
+所以点桌面图标只是「发命令」，真正干活的是外部的 root/shell 通道。两条路：
+
+---
+
+### 方案一（推荐）：Shizuku 直连，零常驻
+
+**原理**：Shizuku 是一个让普通 App 以 shell 身份执行命令的框架。APK 通过它执行 `gate.sh`，
+**执行完立刻结束，不留下任何后台进程**。
+
+**准备**：装 [Shizuku](https://github.com/RikkaApps/Shizuku/releases)，并让服务跑起来：
+
+- 有 root 的设备：打开 Shizuku → 「通过 root 启动」→ 一次配置，之后开机自动起
+- 没 root 的设备：开发者选项 → 无线调试 → 配对后从 Shizuku 里启动（每次重启都要重来）
+
+**使用**：
+
+1. 安装 `SportGate.apk`
+2. 点桌面图标（给予权限 / 撤销权限）
+3. 第一次会弹 **「允许 SportGate 使用 Shizuku？」** → 点**允许**
+4. 之后每次点图标都是直接执行，不再弹窗
+
+**实测日志**：
+
+```
+binder=true manager=true perm=0 ready=true
+shizuku ok:
+RESULT:撤销权限完成
+```
+
+**优点**
+
+- 零常驻进程，不用守护、不用配开机自启
+- 不需要 root（Shizuku 走无线调试也能用）
+- 执行速度快，点完一两秒就出结果
+
+**注意（踩过的坑，写下来省事）**
+
+- **Shizuku 服务必须在线**。手机重启后 Shizuku 需要重新启动（root 设备可设自启）
+- **如果 Shizuku Manager 被「强行停止」过**（系统设置里点过强行停止、或被安全软件清过），
+  它的包状态会变成 `stopped=true`，此时**任何组件都拉不起来，binder 永远拿不到**，
+  表现就是本 App 一直走方案二。解决办法：**手动打开一次 Shizuku Manager** 即可解除
+- 部分机型上 shell 身份读不到 `/data/adb/lspd`（LSPosed 数据库），脚本会自动跳过作用域检查并提示，不影响主流程
+
+---
+
+### 方案二：root 守护（请求文件轮询）
+
+**原理**：一个 2MB 的 shell 守护每秒看一眼 `req` 文件；APK 点图标时往文件里写 `in`/`out`，
+守护读到就执行 `gate.sh`，把结果写进 `res`，APK 读出来弹 Toast。
+
+**准备**：`daemon.sh`（本仓库提供）+ 一个 root/shell 通道。
+
+**启动守护**，方式任选一种：
+
+**方式 A：开机自启（配一次永久生效，最省事）**
+
+```sh
+# 新建 /data/adb/service.d/sportgate.sh，内容：
+#!/system/bin/sh
+setsid nohup sh /sdcard/Download/daemon.sh >/dev/null 2>&1 &
+
+# 然后赋权
+chmod 755 /data/adb/service.d/sportgate.sh
+```
+
+> 路径按你实际放的位置改。`daemon.sh` 会自动找同目录的 `gate.sh`，
+> 找不到就用 APK 释放到 `/sdcard/Android/data/com.wa2000.sportgate/files/` 的那份。
+
+**方式 B：手动启动（每次重启后跑一次）**
+
+```sh
+su -c 'setsid nohup sh /sdcard/Download/daemon.sh >/dev/null 2>&1 &'
+```
+
+用电脑 adb 也行：
+
+```sh
+adb shell su -c 'setsid nohup sh /sdcard/Download/daemon.sh >/dev/null 2>&1 &'
+```
+
+**方式 C：Termux + Termux:Widget（想要「点图标启动」的用这个）**
+
+1. 装 Termux 和 Termux:Widget
+2. 建快捷方式脚本：
+
+```sh
+mkdir -p ~/.shortcuts
+cat > ~/.shortcuts/start-sportgate <<'EOF'
+su -c "setsid nohup sh /sdcard/Download/daemon.sh >/dev/null 2>&1 &"
+EOF
+```
+
+3. 桌面添加 Termux:Widget 的 1×1 小组件 → 选 `start-sportgate`
+4. 重启后点一下这个小组件即可
+
+**方式 D：自动化 App**
+
+Tasker、MacroDroid 这类能执行 shell 的工具，把方式 B 那条命令做成任务/快捷方式。
+
+**优点**
+
+- 不依赖 Shizuku
+- 配好方式 A 之后开机就有，什么都不用点
+
+**缺点**
+
+- 2MB 常驻（比起 Shizuku 的十几 MB 还是小）
+- 重启后守护会掉（除非配了方式 A）
+
+---
+
+### 自动降级逻辑
+
+APK 点图标时的判断顺序：
+
+```
+Shizuku 服务在线 且 已授权？
+  是 → 走方案一，直接执行，零常驻
+  否 → 走方案二，写 req 等守护
+       守护也不在 → Toast 提示「守护没在跑（或超时）」
+```
+
+所以两个都配好最稳：Shizuku 万一掉了，还有守护兜底。
+
+---
+
+## 四、日常使用
 
 | 时机 | 操作 |
 |---|---|
 | 出门跑步前 | 点 **给予权限**（深绿，箭头进门） |
 | 跑完回来 | 点 **撤销权限**（深红，箭头出门） |
 
-点完会弹 Toast，内容不是"我执行了"，而是脚本**复查之后**的真实结果，例如：
+点完弹的 Toast 不是"我执行了"，而是脚本**复查之后**的真实结果：
 
 ```
 撤销权限完成
 杀前进程:2 | 残留进程:0 | uid_state:20 | 无障碍残留:0 | alarm:0
 ```
 
-如果弹出「守护没在跑（或超时）」，说明后台守护没启动，按 **3.3** 的方式启动一次即可。
-
-### 3.3 启动守护进程（关键一步）
-
-守护是一个每秒轮询 `req` 文件的小 shell 脚本，**必须以 root / shell 身份运行**。启动方式任选一种：
-
-**方式 A：开机自动启动（推荐，配一次永久生效）**
-
-Magisk / KernelSU 用户：
-
-1. 新建 `/data/adb/service.d/sportgate.sh`，内容：
-
-```sh
-#!/system/bin/sh
-setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &
-```
-
-2. 赋权：
-
-```sh
-chmod 755 /data/adb/service.d/sportgate.sh
-```
-
-3. 重启（或先手动执行一次）。
-
-**方式 B：手动启动（每次重启后跑一次）**
-
-在任何能拿到 root 终端的地方执行：
-
-```sh
-su -c 'setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &'
-```
-
-用电脑 adb 也行：
-
-```sh
-adb shell su -c 'setsid nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &'
-```
-
-Termux、Magisk 的 shell、Shizuku 的 rish 都可以，只要能拿到 root/shell 身份。
-
-**方式 C：自动化类 App**
-
-Tasker、MacroDroid 这类能执行 shell 的自动化工具，把上面那条命令做成一个任务/快捷方式即可。
-
-**方式 D：Operit AI 工作流（本项目开发机用的）**
-
-在 Operit 里建工作流：触发节点选「手动」，执行节点选 `super_admin:shell`，命令同上。重启后点一下触发。
-
-> 注意：方式 D 只是示例之一，不是唯一解。任何能以 root 身份执行 shell 的途径都等效——只是本项目恰好在一台装了 Operit 的机器上开发，图省事用了它。
-
-### 3.4 没有 root 能用吗
-
-**不能完整用。** `gate.sh` 里的操作——`pm grant`、`settings put secure`、`am force-stop`——都需要 root 或 shell 身份。
-
-Shizuku 提供的 shell 权限理论上够跑 `gate.sh`，但 Shizuku 本身没法替你常驻守护进程，需要用 rish（Shizuku 的终端）去启动，配置复杂度不比 root 低，不推荐。
-
-### 3.5 运行要求
-
-- root 权限（Magisk / KernelSU / APatch 均可）
-- 能执行 `pm grant`、`settings put secure`、`am force-stop`、`am start`
+另外还有一条 90 分钟提醒（点了给予权限后启动），到点会发通知提醒你撤销。
 
 ---
 
-## 四、实测记录（一次完整流程）
+## 五、实测记录
+
+### 方案一（Shizuku，零常驻）
+
+```
+binder=true manager=true perm=0 ready=true
+shizuku ok:
+RESULT:撤销权限完成
+
+binder=true manager=true perm=0 ready=true
+shizuku ok:
+RESULT:给予权限完成
+```
+
+执行后核对：`zjwh_proc=0`，无障碍只剩 `李跳跳 + 圈选搜索`（运动世界那段已抹掉），
+`last_out.log` 落在 `/sdcard/Android/data/com.wa2000.sportgate/files/`。
+
+### 方案二（root 守护）
+
+```
+22:06:43 [out] RESULT 撤销权限完成 | 杀前进程:0 | 残留进程:0 | uid_state:20 (NONEXISTENT) | 无障碍残留:0 | alarm:0 | 重试:0
+```
+
+### 一次完整流程（人工操作）
 
 ```
 21:39:00 [in]  before: 李跳跳 : 圈选搜索
@@ -204,14 +301,30 @@ Shizuku 提供的 shell 权限理论上够跑 `gate.sh`，但 Shizuku 本身没�
 
 ---
 
-## 五、已知限制
+## 六、已知限制
 
 - 90 分钟提醒用的是普通 `AlarmManager`，App 被系统强停后会失效，别指望它
 - 撤销时系统会连带注销无障碍，所以下一次必须点「给予权限」
-- 守护进程（2MB）在重启后会消失，需要按 3.3 的方式重新启动（方式 A 可自动）
+- 方案二的守护进程（2MB）在重启后会消失，需要按 3.2 的方式重新启动（方式 A 可自动）
+- 方案一要求 Shizuku 服务在线；Shizuku Manager 被强行停止后需要手动打开一次
 - 系统大版本更新后，`am force-stop` 的行为可能变化，届时需要重新验证
 
-## 六、免责声明
+---
+
+## 七、文件说明
+
+| 文件 | 作用 |
+|---|---|
+| `SportGate.apk` | 主体，含两个桌面图标 + 内嵌 `gate.sh` |
+| `gate.sh` | 真正的执行脚本（也可单独取出修改） |
+| `daemon.sh` | 方案二的守护，仅方案二需要 |
+| `AndroidManifest.xml` | APK 清单（含 Shizuku Provider 声明） |
+| `build.sh` | 构建脚本（aapt2 + javac + d8 + apksigner，无需 Gradle） |
+| `src/` | Java 源码 |
+
+---
+
+## 八、免责声明
 
 本项目仅用于**个人设备上的隐私防护**：控制一个第三方 App 的权限授予与进程存活状态。
 
