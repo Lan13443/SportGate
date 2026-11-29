@@ -12,6 +12,8 @@ if [ -f "$PIDF" ]; then
   fi
 fi
 echo $$ > "$PIDF"
+# 尽量不被低内存回收（需要 root，失败无所谓）
+echo -1000 > /proc/$$/oom_score_adj 2>/dev/null
 # gate.sh 定位：优先用守护脚本同目录的副本，否则用 APK 自动释放的那份
 SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 if [ -n "$SELFDIR" ] && [ -f "$SELFDIR/gate.sh" ]; then
