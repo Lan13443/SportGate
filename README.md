@@ -198,6 +198,8 @@ setsid nohup sh /sdcard/Download/daemon.sh >/dev/null 2>&1 &
 chmod 755 /data/adb/service.d/sportgate.sh
 ```
 
+> **加密设备注意**：`service.d` 执行得比 `/sdcard` 挂载还早，脚本开头要等一下存储就绪（最多等 120 秒），否则守护会起不来。可直接参考仓库里的 `service.d.sh`。
+>
 > 路径按你实际放的位置改。`daemon.sh` 会自动找同目录的 `gate.sh`，
 > 找不到就用 APK 释放到 `/sdcard/Android/data/com.wa2000.sportgate/files/` 的那份。
 
@@ -282,6 +284,8 @@ line=RESULT:撤销权限完成
 撤销权限完成
 杀前进程:2 | 残留进程:0 | uid_state:20 | 无障碍残留:0 | alarm:0
 ```
+
+> 如果 8 秒内没有任何反馈、最后弹出「守护没在跑（或超时）」，说明守护没起来（被系统清理了），按「方案二」的方式 A/B/C 重新启动一次即可。
 
 另外还有一条 90 分钟提醒（点了给予权限后启动），到点会发通知提醒你撤销。
 
