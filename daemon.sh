@@ -2,7 +2,13 @@
 # SportGate 守护：监听 App 私有目录的 req 文件，执行 gate.sh 并回写结果
 # 启动方式: nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &
 APPDIR=/sdcard/Android/data/com.wa2000.sportgate/files
-GATE=/sdcard/pj/sportgate/gate.sh
+# gate.sh 定位：优先用守护脚本同目录的副本，否则用 APK 自动释放的那份
+SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+if [ -n "$SELFDIR" ] && [ -f "$SELFDIR/gate.sh" ]; then
+  GATE="$SELFDIR/gate.sh"
+else
+  GATE="$APPDIR/gate.sh"
+fi
 REQ=$APPDIR/req
 RES=$APPDIR/res
 
