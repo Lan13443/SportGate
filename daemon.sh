@@ -1,0 +1,26 @@
+#!/system/bin/sh
+# SportGate 守护：监听 App 私有目录的 req 文件，执行 gate.sh 并回写结果
+# 启动方式: nohup sh /sdcard/pj/sportgate/daemon.sh >/dev/null 2>&1 &
+APPDIR=/sdcard/Android/data/com.wa2000.sportgate/files
+GATE=/sdcard/pj/sportgate/gate.sh
+REQ=$APPDIR/req
+RES=$APPDIR/res
+
+while :; do
+  if [ -f "$REQ" ]; then
+    mode=$(cat "$REQ" 2>/dev/null | tr -d ' \r\n')
+    rm -f "$REQ"
+    case "$mode" in
+      in|out|remind)
+        out=$(sh "$GATE" "$mode" 2>&1)
+        res=$(echo "$out" | grep '^RESULT:' | tail -1)
+        [ -z "$res" ] && res="RESULT:已执行但没有拿到结果"
+        echo "$res" > "$RES"
+        ;;
+      *)
+        echo "RESULT:参数错误" > "$RES"
+        ;;
+    esac
+  fi
+  sleep 1
+done
